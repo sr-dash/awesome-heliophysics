@@ -263,9 +263,9 @@ mark { background: color-mix(in srgb, var(--gold) 32%, transparent); color: inhe
 }
 
 /* Light theme: section accents mixed with ink so labels keep their contrast on paper */
-:root[data-theme="light"] .g-channel, :root[data-theme="light"] .e-name:hover { color: color-mix(in srgb, var(--c) 55%, var(--ink)); }
+:root[data-theme="light"] .g-channel, :root[data-theme="light"] .e-name:hover { color: color-mix(in srgb, var(--c) 40%, var(--ink)); }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .g-channel, :root:not([data-theme="dark"]) .e-name:hover { color: color-mix(in srgb, var(--c) 55%, var(--ink)); }
+  :root:not([data-theme="dark"]) .g-channel, :root:not([data-theme="dark"]) .e-name:hover { color: color-mix(in srgb, var(--c) 40%, var(--ink)); }
 }
 
 /* ---------- back to top and the first-visit card ---------- */

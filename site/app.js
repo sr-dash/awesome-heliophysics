@@ -254,7 +254,7 @@
         add(lat0 + gauss() * 0.4, lon0 + gauss() * 0.5, -L, 'trail', (dLat + gauss() * 0.6) / GROW, (-dLon + gauss() * 0.9) / GROW, 0);
       }
     }
-    function init() {
+    function init(done) {
       els = [];
       // The polar field left by the previous cycle has the sign of this cycle's leading polarity
       for (let i = 0; i < 200; i++) {
@@ -262,7 +262,15 @@
         add(lat, rnd() * 360 - 180, lead(0), 'polar', 0, 0, 99);
       }
       t = CYCLE * 0.1;
-      for (let i = 0; i < 30 * 30; i++) step(1 / 30);   // start from an evolved disc
+      // Start from an evolved disc: 30 s of evolution, run in idle time so it never holds up the page
+      const idle = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 400 }) : (f) => setTimeout(f, 16);
+      let n = 0;
+      const chunk = () => {
+        const end = performance.now() + 6;
+        while (n < 300 && performance.now() < end) { step(0.1); n++; }
+        if (n < 300) idle(chunk); else if (done) done();
+      };
+      idle(chunk);
     }
     function step(dt) {
       t += dt;
@@ -312,7 +320,8 @@
     let lean = 0, leanTarget = 0;
     let colors = {};
     const flux = makeFlux(1755);
-    flux.init();
+    let ready = 0;   // time the warmed-up field became available (ms), 0 before
+    flux.init(() => { ready = performance.now(); if (!running) draw(ready); });
     const B0 = -4 * Math.PI / 180;   // viewer slightly south, so the activity belt sits higher
     let lastNow = 0;
     let field = null;
@@ -330,14 +339,16 @@
       field = { cell, x0, y0, gx, gy, c, fx, img: fx.createImageData(gx, gy), v: new Float32Array(gx * gy),
                 sig: (sun.R * 0.0145) / cell };
     }
-    function drawFlux() {
+    function drawFlux(now) {
       const F = field;
-      if (!F) return;
+      if (!F || !ready) return;
+      const fadeIn = reduced ? 1 : Math.min(1, (now - ready) / 1200);
       const v = F.v;
       v.fill(0);
       const cb = Math.cos(B0), sb = Math.sin(B0);
       const inv = 1 / (2 * F.sig * F.sig);
       const rad = Math.ceil(F.sig * 2.6);
+      const wx = new Float32Array(2 * rad + 1);
       for (const e of flux.els) {
         if (e.w <= 0.01) continue;
         const la = e.lat * Math.PI / 180, lo = e.lon * Math.PI / 180;
@@ -350,12 +361,13 @@
         if (gxp < -rad || gyp < -rad || gxp > F.gx + rad || gyp > F.gy + rad) continue;
         const amp = e.s * e.w * (0.35 + 0.65 * Math.sqrt(z));
         const ix = Math.round(gxp), iy = Math.round(gyp);
-        for (let j = Math.max(0, iy - rad); j <= Math.min(F.gy - 1, iy + rad); j++) {
+        const i0 = Math.max(0, ix - rad), i1 = Math.min(F.gx - 1, ix + rad);
+        const j0 = Math.max(0, iy - rad), j1 = Math.min(F.gy - 1, iy + rad);
+        for (let i = i0; i <= i1; i++) { const dx = i - gxp; wx[i - i0] = Math.exp(-dx * dx * inv); }
+        for (let j = j0; j <= j1; j++) {
           const dy = j - gyp;
-          for (let i = Math.max(0, ix - rad); i <= Math.min(F.gx - 1, ix + rad); i++) {
-            const dx = i - gxp;
-            v[j * F.gx + i] += amp * Math.exp(-(dx * dx + dy * dy) * inv);
-          }
+          const a = amp * Math.exp(-dy * dy * inv), row = j * F.gx;
+          for (let i = i0; i <= i1; i++) v[row + i] += a * wx[i - i0];
         }
       }
       const d = F.img.data;
@@ -374,6 +386,7 @@
       ctx.beginPath(); ctx.arc(sun.x, sun.y, sun.R * 0.997, 0, Math.PI * 2); ctx.clip();
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
+      ctx.globalAlpha = fadeIn;
       ctx.drawImage(F.c, F.x0, F.y0, F.gx * F.cell, F.gy * F.cell);
       ctx.restore();
     }
@@ -385,7 +398,7 @@
     function rand(seed) { return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646; }
     function layout() {
       const r = cv.getBoundingClientRect();
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, cv.getBoundingClientRect().width < 760 ? 1.5 : 2);
       W = r.width; H = r.height;
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -445,7 +458,7 @@
       }
       ctx.fillStyle = disc;
       ctx.beginPath(); ctx.arc(sun.x, sun.y, sun.R, 0, Math.PI * 2); ctx.fill();
-      drawFlux();
+      drawFlux(now);
       ctx.strokeStyle = colors.gold; ctx.globalAlpha = 0.6; ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.arc(sun.x, sun.y, sun.R, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
@@ -477,11 +490,13 @@
       ctx.globalCompositeOperation = 'source-over';
     }
     function loop(now) {
+      raf = requestAnimationFrame(loop);
+      // Small screens draw at about 30 frames a second, which is plenty for this motion
+      if (lastNow && W < 760 && now - lastNow < 30) return;
       const dt = lastNow ? Math.min(0.05, (now - lastNow) / 1000) : 0;
       lastNow = now;
-      if (dt) flux.step(dt);
+      if (dt && ready) flux.step(dt);
       draw(now);
-      raf = requestAnimationFrame(loop);
     }
     function start() { if (!running && !reduced) { running = true; raf = requestAnimationFrame(loop); } }
     function stop() { running = false; lastNow = 0; cancelAnimationFrame(raf); }

@@ -110,7 +110,7 @@
     for (const t of TARGETS) {
       const b = el(t.href ? 'a' : 'button', { className: `share-btn share-${t.id}`, title: t.label });
       if (t.href) { b.href = '#'; b.rel = 'noopener'; } else b.type = 'button';
-      b.setAttribute('aria-label', t.id === 'copy' ? 'Copy the link to this page' : t.id === 'more' ? 'More ways to share' : `Share on ${t.label}`);
+      b.setAttribute('aria-label', t.id === 'copy' ? 'Copy link to this page' : t.id === 'more' ? 'More options for sharing' : `Share on ${t.label}`);
       b.innerHTML = ICONS[t.id] + `<span>${t.label}</span>`;
       b.querySelector('svg').setAttribute('aria-hidden', 'true');
       b.addEventListener('click', async (e) => {
